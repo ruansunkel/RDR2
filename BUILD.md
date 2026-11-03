@@ -45,7 +45,8 @@ later unrelated variants need not exist in the older comparison build metadata.
 Compiled helper markers must also match the chosen profile. Each app build
 still recompiles the launcher and packages a retained renderer binary.
 
-This command rebuilds the launcher, not MoltenVK itself. To modify/recompile
+The default build command rebuilds the launcher, not MoltenVK itself. For a
+fresh clone, use the public recipe setup below. To modify/recompile
 MoltenVK, use the pinned research build/probe workflow under
 `experiments/moltenvk-trees/`. Its private evidence and downloaded source/build
 inputs have been archived; see [cleanup and recovery](notes/workspace-cleanup-2026-10-27.md).
@@ -66,6 +67,91 @@ The user clarified that build-Mac launch preparation comes first and the separat
 host will test playability later. The 8 GB build VM is therefore allowed to run
 Wine/Steam; no minimum-RAM gate prevents bootstrap. No gameplay is inferred from
 build success, client startup, fake downloads, ACF files or process presence.
+
+## Fresh-clone setup
+
+Run from the checkout on native Apple Silicon macOS 14+, with Python 3.9+,
+Apple command-line developer tools including Swift 5.9+, and Apple Rosetta.
+`--check` reports missing prerequisites without installing anything. Developer
+tools and Rosetta are build-Mac prerequisites; the finished app needs no compiler
+or Python on the playing Mac.
+
+```sh
+scripts/setup.sh --check
+scripts/setup.sh --jobs 2
+scripts/build.sh --source-built
+scripts/build.sh --source-built --without-occlusion-fixes
+```
+
+The first preparation downloads over 1 GB of pinned inputs, including the
+roughly 754 MB GStreamer development package used for license notices, and uses
+several GB for extracted sources and builds. Downloads can take longer than
+compilation on a slow connection.
+
+The two app outputs remain `dist/RDR2Launcher.app` and
+`dist/RDR2GraphicsCheck.app`; use `--output /absolute/path/Name.app` to preserve a
+particular existing app. Quit Windows clients and the launcher before switching
+app profiles. Setup itself never launches Steam/Rockstar or uses an existing prefix.
+
+Setup fetches the public Highball/engine revisions listed below and verifies all
+runtime/media/CMake/CPM archive checksums. It extracts packages without installing
+them, builds FFmpeg, prepares the playback dependency closure, relocates the
+runtime and collects notices. Renderer compilation runs alongside runtime/media
+preparation. `RDR2_VENDOR_ROOT` isolates those preparation tools
+inside a temporary setup workspace. No global package manager or Wine is installed.
+
+The renderer builder's `--recipe-build` path supports only `control`,
+`candidate-rock-occlusion` and `candidate-query-results`. It verifies base and
+dependency commits, tracked/untracked source changes, patch/file hashes, Release
+Intel configuration, SDK/compiler, signatures and dependency load paths. Supported
+recipe builds use fresh CMake build directories; reused CMake tool trees are
+checked against the entire pinned archive, and dependency caches are checked
+before configuration as well as afterwards. Other
+experimental candidates still require recorded host-control acceptance. Setup
+runs allocation/policy and query regression probes against the exact newly built
+libraries with disposable HOME directories, and runtime smoke checks in a new
+disposable Wine prefix under `.cache/setup/`.
+
+Completed inputs are promoted together to `vendor/source-build/` only after all
+checks pass. Its receipt records the build implementation/configuration hashes,
+file hashes, permissions and symlinks, toolchain/build metadata and exact-driver
+probe results. `--source-built` validates that receipt and both renderer profiles
+before packaging. It embeds the receipt and selected probe reports and explicitly
+records gameplay as unverified. Historical hashes in `config/accepted-renderer.json`
+are never replaced. Default builds without `--source-built` retain their original
+exact-hash behavior, including the experimental water build.
+
+```sh
+scripts/setup.sh --offline
+scripts/build.sh --source-built
+scripts/build.sh --source-built --without-occlusion-fixes
+```
+
+These offline commands reuse a **completed, verified setup**. Offline mode fails
+clearly if setup is incomplete; it does not attempt a partial offline source
+bootstrap. Normal setup also reuses valid completed inputs without fetching.
+`--rebuild` prepares replacements while preserving the old complete inputs and
+apps. On promotion, earlier inputs are retained as `vendor/source-build.previous-*`.
+A failed preparation never replaces completed inputs or any app.
+
+Pinned downloads and clean source/renderer build caches live in `.cache/setup/`.
+Interrupted runtime/media downloads keep `.partial` files and resume on the next online run;
+the completed archive must still match its pinned checksum. If a server refuses
+range requests or a partial file is corrupt, move that `.partial` file aside.
+A bad cached checksum or changed source tree is rejected; archive names and
+checksums are listed in `config/engine-upstream.json` and `config/media-sources.json`.
+Move only the named bad cache entry aside, then retry. A stale receipt requires
+`scripts/setup.sh --rebuild`. Setup command logs and retained probe/build logs are
+under `.cache/setup/`; GPU probe details are under `.cache/setup/renderer/host-private/`.
+After a successful setup, `.cache/setup/` can be removed while keeping
+`vendor/source-build/` for offline app packaging. Do not remove that cache while
+setup is running. Move/remove only `vendor/source-build/` to discard the new
+inputs; the historical `vendor/renderer/` and runtime inputs are separate.
+
+The private-development licensing limitations and ad-hoc signing requirements
+below still apply. First-run Steam/Rockstar behavior, visual acceptance of new
+renderer bytes, clean-host validation and public distribution are separate gates.
+See [setup implementation and validation](notes/fresh-clone-build-plan.md).
 
 ## Build tools and pinned inputs
 

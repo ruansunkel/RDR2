@@ -13,6 +13,7 @@ import subprocess
 from runtime_tools import macho, sha256, system_path
 
 ROOT = Path(__file__).resolve().parents[1]
+VENDOR = Path(os.environ.get('RDR2_VENDOR_ROOT', ROOT / 'vendor')).resolve()
 
 
 def copy_runtime(source, destination):
@@ -75,7 +76,7 @@ def main():
     parser.add_argument('source', type=Path)
     parser.add_argument('destination', type=Path, help='new destination; must not exist')
     parser.add_argument('--gstreamer', type=Path, required=True, help='locally extracted official framework')
-    parser.add_argument('--ffmpeg', type=Path, default=ROOT / 'vendor/ffmpeg-install-x86_64')
+    parser.add_argument('--ffmpeg', type=Path, default=VENDOR / 'ffmpeg-install-x86_64')
     args = parser.parse_args()
     stage = args.destination.resolve()
     if stage.exists():
@@ -88,9 +89,9 @@ def main():
     # The engine was built against GLib's 8801 ABI; the official GStreamer
     # framework carries 8201. Replace the five GLib libraries with verified Intel
     # bottles and matching PCRE2; never falsify dylib compatibility versions.
-    glibdirs = list((ROOT / 'vendor/glib-2.88.3-bottle/glib').glob('*/lib'))
-    pcredirs = list((ROOT / 'vendor/pcre2-bottle/pcre2').glob('*/lib'))
-    gettextdirs = list((ROOT / 'vendor/gettext-bottle/gettext').glob('*/lib'))
+    glibdirs = list((VENDOR / 'glib-2.88.3-bottle/glib').glob('*/lib'))
+    pcredirs = list((VENDOR / 'pcre2-bottle/pcre2').glob('*/lib'))
+    gettextdirs = list((VENDOR / 'gettext-bottle/gettext').glob('*/lib'))
     if any(len(paths) != 1 for paths in [glibdirs, pcredirs, gettextdirs]):
         raise ValueError('Extract the pinned GLib, PCRE2 and gettext bottles first')
     replacements = [p for p in glibdirs[0].glob('*.dylib')
@@ -134,12 +135,12 @@ def main():
     (stage / 'relocation-changes.json').write_text(json.dumps(changes, indent=2) + '\n')
     licenses = stage / 'licenses'
     licenses.mkdir()
-    shutil.copy2(ROOT / 'vendor/highball-engine-r27/LICENSE', licenses / 'Wine-LGPL-2.1.txt')
-    shutil.copy2(ROOT / 'vendor/highball-engine-r27/NOTICE.md', licenses / 'Highball-engine-NOTICE.md')
+    shutil.copy2(VENDOR / 'highball-engine-r27/LICENSE', licenses / 'Wine-LGPL-2.1.txt')
+    shutil.copy2(VENDOR / 'highball-engine-r27/NOTICE.md', licenses / 'Highball-engine-NOTICE.md')
     for name in ['COPYING.LGPLv2.1', 'LICENSE.md', 'config.h', 'config.mak']:
         shutil.copy2(args.ffmpeg / name, licenses / ('FFmpeg-' + name))
-    shutil.copy2(ROOT / 'vendor/highball/spike/patches/moltenvk-linear-fallback.patch', licenses)
-    shutil.copy2(ROOT / 'vendor/rdr2-runtime-r27/frameworks/renderer/dxmt/LICENSE', licenses / 'DXMT-MIT.txt')
+    shutil.copy2(VENDOR / 'highball/spike/patches/moltenvk-linear-fallback.patch', licenses)
+    shutil.copy2(args.source / 'frameworks/renderer/dxmt/LICENSE', licenses / 'DXMT-MIT.txt')
     (licenses / 'REVIEW-PENDING.md').write_text(
         'Private development test build. Licensing/corresponding-source review is incomplete.\n'
         'The mixed Template dylibs and Wine Mono/Gecko/fonts require complete notices/source mapping before public distribution.\n'

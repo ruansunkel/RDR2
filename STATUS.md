@@ -44,18 +44,31 @@ and compare it with the original; retain the candidate as experimental. Details:
 
 ---
 
-# Pending: build setup from a fresh clone — 2026-10-27
+# Fresh-clone build setup implemented — 2026-11-03
 
-The app build still requires the prepared, Git-ignored `vendor/` inputs. A
-fresh clone alone cannot yet produce either full app. The next implementation
-work is to automate pinned public dependency/runtime preparation, build both
-renderer recipes without private historical test files, and validate newly
-compiled artifacts without treating their bytes as the historical tested
-binaries. See the [implementation checklist and acceptance checks](notes/fresh-clone-build-plan.md).
-This is documented backlog; setup/build behavior has not changed.
+`scripts/setup.sh` now prepares the pinned public runtime and both supported
+renderer recipes without private host-control evidence, historical apps or GPU
+captures. Use `scripts/build.sh --source-built` for the regular app and add
+`--without-occlusion-fixes` for the comparison. Packaging validates a separate
+receipt tied to source/configuration, toolchain, exact new bytes, runtime inventory
+and native GPU probe results. Historical accepted hashes remain unchanged, and
+newly compiled bytes are explicitly gameplay unverified.
 
-The launcher icon and Game Mode integration were implemented first on 2026-10-28;
-the remaining Game Mode host checks are listed in [the checklist](plan.md#automatic-macos-game-mode-for-rdr2).
+Public preparation, 33 Python tests and all 18 Swift core checks pass. The new
+runtime passes its 152-binary dependency audit, disposable-prefix Wine/media tests
+and dynamic loading checks. Both renderer recipes pass the exact-byte native
+allocation/policy and query probes. A clean source copy with only the newly
+prepared inputs built both apps offline at `dist/fresh-clone/`; both pass deep
+signature verification, runtime diagnostics and relocation to paths with spaces
+(153-binary dependency audits each). Changed source-built bytes are rejected
+without replacing a working app. Exact results and hashes are recorded in
+[the implementation and validation checklist](notes/fresh-clone-build-plan.md).
+[Build and recovery commands](BUILD-AND-RUN.md) include completed-setup offline
+reuse, resumable pinned downloads and staged replacement that preserves working
+inputs and apps. Setup uses only disposable test prefixes and HOME directories.
+
+First-run client behavior, gameplay acceptance of new renderer bytes and
+clean-host distribution remain separate checks.
 
 ---
 

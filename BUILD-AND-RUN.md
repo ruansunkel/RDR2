@@ -1,7 +1,23 @@
 # How to build & run
 
-These commands require the prepared `vendor/` inputs. Fresh-clone setup is
-[planned for later implementation](notes/fresh-clone-build-plan.md).
+For a fresh clone on an Apple Silicon Mac with macOS 14+, Apple command-line
+developer tools (Swift 5.9+), Python 3.9+ and Apple Rosetta:
+
+```sh
+scripts/setup.sh --check
+scripts/setup.sh
+scripts/build.sh --source-built
+scripts/build.sh --source-built --without-occlusion-fixes
+```
+
+Setup downloads pinned public inputs, compiles both renderers and runs runtime
+and Intel GPU probes. It installs no global packages and needs no game files,
+accounts or historical capture reports. New renderer bytes have separate build
+receipts; their gameplay acceptance remains pending. See [setup and recovery](BUILD.md#fresh-clone-setup).
+
+After successful setup, `scripts/setup.sh --offline` verifies the completed inputs;
+both `--source-built` build commands work offline. The commands below retain the
+exact historical tested binaries for a workspace with the older prepared inputs.
 
 Run these commands from the project folder. Quit RDR2, Windows Steam/Rockstar
 and the launcher before switching builds. Both builds reuse the existing game,

@@ -22,7 +22,23 @@ shader edits, capture/build tooling and remaining limits.
 [Build and test software](notes/build-and-test-software.md) lists versions,
 locations and which components were added locally or already present.
 
-Quit RDR2 and the launcher, then build and open the latest main app on this Apple Silicon Mac:
+From a fresh clone, prepare the public runtime and both pinned renderer recipes:
+
+```sh
+scripts/setup.sh
+scripts/build.sh --source-built
+# Optional comparison without the three occlusion workarounds:
+scripts/build.sh --source-built --without-occlusion-fixes
+```
+
+Build prerequisites are macOS 14+ on Apple Silicon, Apple CLT/Swift 5.9+,
+Python 3.9+ and Rosetta for Intel GPU/runtime probes. Setup stages inputs locally
+and validates source pins, produced bytes, runtime loading and native GPU probes.
+Source-built renderers have **new bytes with gameplay acceptance pending**;
+they do not inherit historical user-test acceptance. See [setup, offline builds
+and recovery](BUILD.md#fresh-clone-setup).
+
+With the retained historical inputs, quit RDR2 and the launcher, then rebuild and open the tested main app:
 
 ```sh
 scripts/build.sh

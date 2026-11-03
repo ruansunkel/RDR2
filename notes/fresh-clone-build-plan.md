@@ -1,13 +1,97 @@
-# Fresh-clone build setup — implementation backlog
+# Fresh-clone build setup — implementation and validation
 
-Recorded 2026-10-27. This is planned work; no setup command has been implemented.
+Implemented 2026-11-03. The original checklist below records the scope.
 
-The intended outcome is that an Apple Silicon Mac can clone this repository
-without `vendor/`, prepare its public dependencies, and build either app. No
-copy of this machine's archive, game installation, sign-ins, saves or GPU
-captures should be required to compile and package the documented recipes.
+## Supported workflow
 
-## Current limitation
+```sh
+scripts/setup.sh --check
+scripts/setup.sh --jobs 2
+scripts/build.sh --source-built
+scripts/build.sh --source-built --without-occlusion-fixes
+```
+
+Setup prepares pinned public inputs in `.cache/setup/` and promotes only a
+complete validated set to `vendor/source-build/`. Runtime/media preparation and
+renderer compilation run independently. No retained runtime, private GPU capture,
+historical control app, account, game or existing prefix is an input.
+
+The supported recipe build path is limited to the baseline control and the two
+public app recipes. Research candidates retain their host-control evidence gate.
+Fresh CMake build directories prevent modified incremental outputs or cached
+compiler flags from being re-labelled as source builds. Reused source/dependency
+checkouts and extracted CMake files are verified. Runtime smoke tests use a new
+disposable prefix; allocation/policy/query probes use disposable HOME directories.
+
+`packaging/source_build.py` validates receipts bound to implementation/configuration
+hashes, selected recipe pins, compiler/SDK and configuration, exact renderer/control
+bytes, probe results, and the full runtime/artifact file, permission and symlink
+inventory. Packaging requires `--source-built`, embeds this provenance and marks
+new bytes as gameplay unverified. The historical exact-hash path is preserved.
+There is no general skip-verification flag or edit to accepted binary hashes.
+
+A completed setup can be verified with `scripts/setup.sh --offline`; both app
+build commands then work offline. Missing offline inputs fail without fetching.
+Interrupted runtime/media downloads resume and are checksum-verified before use. `--rebuild`
+stages replacements and preserves previous completed inputs. Concurrent setup or
+packaging during setup is rejected. See [full prerequisites and recovery](../BUILD.md#fresh-clone-setup).
+
+## Validation record — 2026-11-03
+
+- Apple Silicon/macOS, developer tools, Python and Intel execution prerequisites passed.
+- 33 Python regression checks passed, including changed selected patches, dependency
+  revisions, compiler flags, artifact/control/probe hashes, failed/missing GPU cases,
+  stale receipt inventories/permissions, corrupt cached downloads, failed-promotion
+  rollback and the experimental control gate.
+- All 18 Swift core checks passed.
+- Interrupted public media downloads were retained and resumed; concurrent setup
+  and packaging attempts were correctly rejected. A real cached FFmpeg archive
+  corrupted in an isolated cache was rejected, then passed after restoring pinned
+  bytes. The large official development package was completed using parallel HTTP
+  range requests and checked against its original full-archive SHA-256.
+- Both renderer recipes compiled with Apple clang 21.0.0 and SDK 27.0, and each
+  passed all seven native allocation/policy comparisons plus the query regression
+  (known baseline failure reproduced; candidate passed).
+- Full public preparation completed and promoted `vendor/source-build/`. The
+  baseline runtime passed a 152-Mach-O dependency audit, fresh private-prefix Wine
+  initialization, Windows command/media registration, bundled GStreamer/libav
+  discovery and dynamic media-library loading.
+- A clean source copy began without legacy `vendor/`, `.build/` or `dist/` inputs.
+  After copying only the newly prepared `vendor/source-build/` receipt set into
+  it, `scripts/setup.sh --offline` and both `--source-built` app commands passed
+  with cold Swift caches and external output paths. Normal repeated setup also
+  verified the completed inputs without fetching or rebuilding. Public dependency
+  preparation was tested separately in the initially empty setup workspace.
+- Both resulting apps passed deep/strict signatures, runtime inventories, correct
+  renderer/data-folder diagnostics and relocation to paths containing spaces with
+  a system-only PATH. Each app's static audit checked 153 Mach-O files with no
+  failures. Outputs are `dist/fresh-clone/RDR2Launcher.app` and
+  `dist/fresh-clone/RDR2GraphicsCheck.app`; existing main/comparison apps were preserved.
+- App packaging rejected an appended byte in an isolated source artifact while
+  preserving the existing app's signature seal. The original test input was
+  restored and its original hash verified. No game or client was launched.
+
+The completed setup run is logged in `.cache/setup/final-setup.log`; compiler,
+runtime smoke and GPU logs are in `.cache/setup/logs-1bcec46f77504d87b8ffc79e7d8c00f7/`.
+Relocation and real cache/artifact rejection reports are in `.cache/setup/`.
+
+These are newly compiled development artifacts, tested on this M1 Max with SDK
+27.0. Deployment targets are 14.0; execution on older macOS versions was not tested.
+Their exact renderer SHA-256 values are:
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Baseline control | `c2c4578d1028e2a473fe8b0e430e7314b1d7641e798a4c26efb3a1ef37cfb46d` |
+| Regular app | `d83625e11736e9304acd32d4d8ad3820ca88d0ebfddcbe4e5fd55d6c07471aaa` |
+| Graphics comparison | `c8845b4dac3c62590013b905027bc37dc99084beb6db30a83eaa9444b6be2e1b` |
+
+First-run client setup, gameplay acceptance of these newly compiled bytes and
+clean-host distribution remain separate checks. Public licensing/source review
+and Developer ID/notarization remain unresolved release requirements.
+
+---
+
+## Original limitation (before implementation)
 
 `scripts/build.sh` rebuilds the Swift launcher and packages already staged local
 inputs. It does not download or prepare them. It requires:
@@ -26,7 +110,7 @@ these pieces being a supported fresh-clone workflow:
   `config/accepted-renderer.json`. A new compiler, SDK, source path or signing
   operation may produce different bytes despite using the same source recipe.
 
-## Implementation checklist
+## Original implementation checklist
 
 1. **Add a setup entry point.** Proposed name: `scripts/setup.sh` (not currently
    available). Check Apple Silicon/macOS support, Apple command-line developer
@@ -93,6 +177,4 @@ these pieces being a supported fresh-clone workflow:
   That validates the finished app's Wine/Steam/client workflow, beyond the
   fresh-clone build acceptance above.
 
-Until this work is implemented, rebuild from the prepared workspace or copy
-the retained `vendor/` inputs alongside a fresh clone. Running the finished app
-does not require the repository, `vendor/` or developer tools.
+Running a finished app does not require the repository, `vendor/` or developer tools.

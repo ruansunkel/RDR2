@@ -8,6 +8,14 @@
 **Objective:** Build and verify a **self-contained macOS `.app` on the build Mac** that can be copied to the host Mac and run without installing Homebrew, Highball, Wine, MoltenVK, DXMT, Xcode, compilers, or other third-party runtimes on the host. Its first-run workflow must initialize its own Wine prefix, start/install Windows Steam, let the user sign in, download the user-owned RDR2 from Steam, authenticate with Rockstar, and start Story Mode. Deliver the packaged app, repeatable build scripts, manifest/SBOM, diagnostics, and test evidence.  
 **Important limit:** A `.app` is one drag-and-launch artifact containing many executables/libraries, **not literally one statically linked Mach-O executable**. macOS system libraries and Rosetta 2 are provided by Apple, not copied into the app. If Rosetta is missing, the user must approve macOS installing it; no Wine-based solution can truthfully promise zero system prerequisites in that case. Internet access and Steam/Rockstar authentication are required for first-time download/use.
 
+## Fresh-clone build preparation — 2026-11-03
+
+The public setup workflow is implemented in `scripts/setup.sh`. It prepares both
+pinned renderer recipes and a portable runtime, validates new artifact receipts
+and keeps historical gameplay acceptance separate. See [implementation and
+current validation](notes/fresh-clone-build-plan.md) and [build commands](BUILD-AND-RUN.md).
+This work does not complete the clean-host distribution or new-byte gameplay gates below.
+
 ## Agent operating instructions
 
 You are a coding/terminal agent working **primarily on the build Mac**, with a separate **host Mac** for validation. Execute the plan sequentially, testing and recording evidence at each gate. Don't simply produce instructions: perform the tasks that are possible with your actual access, create scripts/configuration, and accurately report tasks that require the user or cannot be verified.

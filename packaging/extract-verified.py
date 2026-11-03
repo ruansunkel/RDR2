@@ -8,6 +8,7 @@ import tarfile
 from runtime_tools import sha256
 
 ROOT = Path(__file__).resolve().parents[1]
+VENDOR = Path(os.environ.get('RDR2_VENDOR_ROOT', ROOT / 'vendor')).resolve()
 
 
 def extract(archive, destination):
@@ -41,7 +42,7 @@ def main():
     if dest.exists():
         parser.error('Choose a new destination')
     item = sources[args.component]
-    archive = ROOT / 'vendor/downloads' / item['sha256']
+    archive = VENDOR / 'downloads' / item['sha256']
     if sha256(archive) != item['sha256']:
         raise ValueError('Input checksum mismatch')
     dest.mkdir(parents=True)

@@ -42,6 +42,7 @@ if [[ "$MODE" == --runtime ]]; then
 else
     echo 'LAUNCHER-ONLY PREVIEW: no Wine/runtime, no Steam/gameplay verification.' > "$APP/Contents/Resources/DEVELOPMENT.txt"
 fi
+mkdir -p "$ROOT/dist"
 "$ROOT/packaging/audit-deps.sh" "$APP" > "$ROOT/dist/dependency-audit.json"
 /usr/bin/codesign --force --sign - "$APP"
 /usr/bin/codesign --verify --deep --strict "$APP"

@@ -2,9 +2,10 @@
 # Build only the FFmpeg demuxing libraries used by Wine's winedmo; no global install.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="$ROOT/vendor/ffmpeg-source/ffmpeg-9.0.2"
-BUILD="$ROOT/vendor/ffmpeg-build-x86_64"
-OUT="$ROOT/vendor/ffmpeg-install-x86_64"
+VENDOR="${RDR2_VENDOR_ROOT:-$ROOT/vendor}"
+SRC="$VENDOR/ffmpeg-source/ffmpeg-9.0.2"
+BUILD="$VENDOR/ffmpeg-build-x86_64"
+OUT="$VENDOR/ffmpeg-install-x86_64"
 [[ -f "$SRC/configure" ]] || { echo 'Fetch and safely extract the pinned FFmpeg source first.' >&2; exit 1; }
 export CLANG_MODULE_CACHE_PATH="$ROOT/.cache/clang"
 mkdir -p "$BUILD" "$OUT"

@@ -28,6 +28,7 @@ def main():
                     '-I', str(headers[0]), str(source), '-o', str(binary)], check=True)
     evidence = work / 'host-private' / ('query-probe-' + uuid.uuid4().hex)
     evidence.mkdir(parents=True, mode=0o700)
+    (evidence / 'home').mkdir()
     rows = []
     cases = [('control', control_artifact, False)]
     if not args.control_only: cases.append(('candidate', candidate_artifact, True))
@@ -41,7 +42,7 @@ def main():
         library = run_directory / 'libMoltenVK.dylib'
         shutil.copy2(source_library, library)
         marker = run_directory / 'events.log'
-        env = {'PATH': '/usr/bin:/bin', 'HOME': str(Path.home()), 'MVK_CONFIG_LOG_LEVEL': '2',
+        env = {'PATH': '/usr/bin:/bin', 'HOME': str(evidence / 'home'), 'MVK_CONFIG_LOG_LEVEL': '2',
                'RDR2_MVK_ALLOCATION_MARKER_FILE': str(marker), 'RDR2_MVK_DEDICATED_BUFFER_NO_HEAP': '0'}
         process = subprocess.run([str(binary), str(library)], env=env, capture_output=True, text=True, timeout=40)
         (run_directory / 'probe.log').write_text(process.stdout + process.stderr)

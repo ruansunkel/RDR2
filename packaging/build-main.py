@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Rebuild the main launcher with the exact locally tested renderer artifact."""
+"""Build the launcher with historical binaries or validated public source recipes."""
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -8,8 +9,10 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import game_mode
+import source_build
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -92,12 +95,16 @@ def run(*args, **kwargs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, help='App destination; defaults to a separate app for graphics checks')
+    parser.add_argument('--source-built', action='store_true',
+                        help='Package the validated public recipes prepared by scripts/setup.sh')
     profile = parser.add_mutually_exclusive_group()
     profile.add_argument('--without-occlusion-fixes', action='store_true',
                         help='Omit the tree, foliage/grass and rock HiZ workarounds; reuse the existing environment')
     profile.add_argument('--water-reflection-candidate', action='store_true',
                          help='Build the separately pinned pass-preserving occlusion candidate for water checks')
     args = parser.parse_args()
+    if args.source_built and args.water_reflection_candidate:
+        parser.error('The experimental water candidate is not a supported public recipe')
     occlusion = not args.without_occlusion_fixes
     water = args.water_reflection_candidate
     default_name = 'RDR2WaterCheck.app' if water else 'RDR2Launcher.app' if occlusion else 'RDR2GraphicsCheck.app'
@@ -114,7 +121,25 @@ def main():
     pins = json.loads((ROOT / 'experiments/moltenvk-trees/pins.json').read_text())
     artifact = ROOT / accepted['artifact']
     runtime = ROOT / accepted['runtime']
-    metadata = validate_artifact(artifact, accepted, pins)
+    if args.source_built:
+        lock_path = ROOT / '.cache/setup/setup.lock'
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        setup_lock = lock_path.open('a')
+        try:
+            fcntl.flock(setup_lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('Setup is still running; retry packaging when it finishes')
+        prepared = ROOT / 'vendor/source-build'
+        source_build.validate_bundle(prepared)
+        artifact = prepared / 'renderer' / ('current' if occlusion else 'without-occlusion')
+        runtime = prepared / 'runtime'
+        metadata = source_build.validate_metadata(artifact, accepted['mode'], pins)
+        source_build.validate_binary(artifact, occlusion)
+        accepted.update({'sha256': metadata['sha256'], 'artifact': str(artifact.relative_to(ROOT)),
+                         'runtime': str(runtime.relative_to(ROOT)),
+                         'provenance': source_build.KIND, 'gameplay_verified': False})
+    else:
+        metadata = validate_artifact(artifact, accepted, pins)
     if water:
         validate_pass_controls(artifact, accepted, pins)
     compiled_strings = subprocess.check_output(['/usr/bin/strings', '-a', str(artifact / 'libMoltenVK.dylib')], text=True)
@@ -156,6 +181,16 @@ def main():
             'RDR2RendererVariant': accepted['mode'], 'RDR2TreeFixEnabled': True})
         info_path.write_bytes(plistlib.dumps(info))
         shutil.copy2(artifact / 'build.json', resources / 'moltenvk-candidate-build.json')
+        if args.source_built:
+            evidence = resources / 'source-build-validation'
+            evidence.mkdir()
+            for name in ['receipt.json']:
+                shutil.copy2(prepared / name, evidence / name)
+            for name in ['gpu-probe-results.json', 'query-probe-results.json']:
+                shutil.copy2(artifact / name, evidence / name)
+            (resources / 'DEVELOPMENT.txt').write_text(
+                'Locally source-built pinned recipe. New renderer bytes have not been gameplay accepted.\n'
+                'Ad-hoc development build; public licensing/signing review remains pending.\n')
         (resources / 'accepted-renderer.json').write_text(json.dumps(accepted, indent=2) + '\n')
         if water:
             evidence = resources / 'water-check-validation'
@@ -208,4 +243,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:
+        sys.exit('Build failed: ' + str(error))

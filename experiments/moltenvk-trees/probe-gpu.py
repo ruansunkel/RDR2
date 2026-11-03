@@ -29,6 +29,7 @@ def main():
                     '-I', str(headers[0]), str(source), '-o', str(binary)], check=True)
     evidence = work / 'host-private' / ('gpu-probe-' + uuid.uuid4().hex)
     evidence.mkdir(parents=True, mode=0o700)
+    (evidence / 'home').mkdir()
     results = []
     cases = [('control', 'control', False, None, None),
              ('candidate-off', 'candidate', False, '0', None),
@@ -47,7 +48,7 @@ def main():
         if bundle_flag is not None:
             (run_directory / 'rdr2-tree-policy.conf').write_text('RDR2_TREE_POLICY_V1\nenabled=' + ('1' if bundle_flag else '0') + '\n')
         marker = evidence / (label + '.events')
-        env = {'PATH': '/usr/bin:/bin', 'HOME': str(Path.home()), 'MVK_CONFIG_LOG_LEVEL': '2',
+        env = {'PATH': '/usr/bin:/bin', 'HOME': str(evidence / 'home'), 'MVK_CONFIG_LOG_LEVEL': '2',
                'RDR2_MVK_ALLOCATION_MARKER_FILE': str(marker)}
         if environment_flag is not None: env['RDR2_MVK_DEDICATED_BUFFER_NO_HEAP'] = environment_flag
         load_path = library

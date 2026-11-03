@@ -5,6 +5,7 @@ Uses the inspected, pinned upstream pbzx extractor, then copies the media playba
 dependency closure to a new framework. Unselected files are never shipped.
 """
 import argparse
+import os
 import json
 from pathlib import Path
 import shutil
@@ -12,6 +13,7 @@ import subprocess
 from runtime_tools import sha256
 
 ROOT = Path(__file__).resolve().parents[1]
+VENDOR = Path(os.environ.get('RDR2_VENDOR_ROOT', ROOT / 'vendor')).resolve()
 PLUGINS = '''coreelements typefindfunctions app playback videoconvertscale videofilter audioconvert
 audioresample volume rawparse pbtypes deinterlace isomp4 matroska avi ogg flv asf mpegtsdemux
 mpegpsdemux id3demux apetag audioparsers videoparsersbad vorbis theora opus flac mpg123 dav1d libav wavparse'''.split()
@@ -52,15 +54,15 @@ def main():
     if destination.exists():
         parser.error('Choose a new destination')
     info = json.loads((ROOT / 'config/media-sources.json').read_text())['gstreamer-runtime']
-    archive = ROOT / 'vendor/downloads' / info['sha256']
+    archive = VENDOR / 'downloads' / info['sha256']
     if sha256(archive) != info['sha256']:
         raise ValueError('GStreamer package checksum mismatch')
-    expanded = ROOT / 'vendor/gstreamer-runtime-expanded'
+    expanded = VENDOR / 'gstreamer-runtime-expanded'
     if not expanded.exists():
         subprocess.run(['/usr/sbin/pkgutil', '--expand', str(archive), str(expanded)], check=True)
-    extracted = ROOT / 'vendor/gstreamer-extracted'
+    extracted = VENDOR / 'gstreamer-extracted'
     extracted.mkdir(exist_ok=True)
-    helper = ROOT / 'vendor/highball-engine-r27/gstreamer/unpkg.py'
+    helper = VENDOR / 'highball-engine-r27/gstreamer/unpkg.py'
     actual = subprocess.check_output(['git', '-C', str(helper.parents[1]), 'rev-parse', 'HEAD'], text=True).strip()
     if actual != '5d6bbe0c83f4592a8798abba48cc7e8f58feb492':
         raise ValueError('pbzx extractor source revision changed')

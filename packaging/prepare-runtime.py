@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 from runtime_tools import sha256
 
 ROOT = Path(__file__).resolve().parents[1]
+VENDOR = Path(os.environ.get('RDR2_VENDOR_ROOT', ROOT / 'vendor')).resolve()
 COMPONENTS = ('wine', 'runtime', 'dxmt', 'moltenvk', 'nvapi-stub', 'audiobuf')
 
 
@@ -70,7 +71,7 @@ def extract_component(archive, component, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('destination', type=Path, help='new runtime directory (must not exist)')
-    parser.add_argument('--cache', type=Path, default=ROOT / 'vendor/downloads')
+    parser.add_argument('--cache', type=Path, default=VENDOR / 'downloads')
     args = parser.parse_args()
     dest = args.destination.absolute()
     if dest.exists():
@@ -91,8 +92,9 @@ def main():
             archive = cache / component['sha256']
             if not archive.exists():
                 partial = archive.with_suffix('.partial')
-                subprocess.run(['/usr/bin/curl', '--fail', '--location', '--proto', '=https',
-                                '--proto-redir', '=https', '--retry', '2', '--output', str(partial), url], check=True)
+                subprocess.run(['/usr/bin/curl', '--fail', '--location', '--silent', '--show-error', '--proto', '=https',
+                                '--proto-redir', '=https', '--retry', '2', '--continue-at', '-',
+                                '--output', str(partial), url], check=True)
                 if sha256(partial) != component['sha256']:
                     raise ValueError(f'Checksum mismatch: {name}')
                 partial.rename(archive)

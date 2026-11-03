@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build pinned controls; candidate builds require recorded host control acceptance."""
+"""Build pinned sources; experimental candidates require host control acceptance."""
 import argparse
 import hashlib
 import importlib.util
@@ -36,6 +36,8 @@ def fetch(url, path, expected):
         if digest(path) != expected:
             raise ValueError('Existing download checksum differs: ' + str(path))
         return
+    if os.environ.get('RDR2_SETUP_OFFLINE') == '1':
+        raise ValueError('Offline cache missing: ' + str(path))
     temporary = path.with_suffix(path.suffix + '.partial')
     try:
         with urllib.request.urlopen(url, timeout=45) as source, temporary.open('wb') as dest:
@@ -51,11 +53,17 @@ def fetch(url, path, expected):
 def prepare_source(work, mode):
     source = work / (mode + '-source')
     if not source.exists():
-        source.mkdir(parents=True)
-        run(['git', 'init', '-q', source])
-        run(['git', '-C', source, 'remote', 'add', 'origin', PINS['moltenvk']['repository']])
-        run(['git', '-C', source, 'fetch', '--depth=1', 'origin', PINS['moltenvk']['commit']])
-        run(['git', '-C', source, 'checkout', '--detach', 'FETCH_HEAD'])
+        with tempfile.TemporaryDirectory(prefix='source-', dir=work) as temporary:
+            checkout = Path(temporary) / (mode + '-source')
+            run(['git', 'init', '-q', checkout])
+            run(['git', '-C', checkout, 'remote', 'add', 'origin', PINS['moltenvk']['repository']])
+            run(['git', '-C', checkout, 'fetch', '--depth=1', 'origin', PINS['moltenvk']['commit']])
+            run(['git', '-C', checkout, 'checkout', '--detach', 'FETCH_HEAD'])
+            # Apply and verify all patches before publishing the checkout. An
+            # interruption cannot leave a half-applied recipe in the cache.
+            prepare_source(Path(temporary), mode)
+            checkout.rename(source)
+        return source
     head = subprocess.check_output(['git', '-C', source, 'rev-parse', 'HEAD'], text=True).strip()
     if head != PINS['moltenvk']['commit']:
         raise ValueError('Refusing to change a source tree at another commit')
@@ -66,7 +74,7 @@ def prepare_source(work, mode):
     for item in patches:
         if digest(HERE / 'patches' / item['file']) != item['sha256']:
             raise ValueError('Patch checksum differs: ' + item['file'])
-    changed = subprocess.check_output(['git', '-C', source, 'diff', '--name-only'], text=True).splitlines()
+    changed = subprocess.check_output(['git', '-C', source, 'diff', 'HEAD', '--name-only'], text=True).splitlines()
     if not changed:
         for item in patches:
             patch = HERE / 'patches' / item['file']
@@ -77,7 +85,7 @@ def prepare_source(work, mode):
         expected.update(PINS['candidate']['files'])
         expected.update(PINS['candidate'].get('variants', {}).get(mode, {}).get('files', {}))
     added = PINS['candidate'].get('variants', {}).get(mode, {}).get('added_files', {})
-    changed = subprocess.check_output(['git', '-C', source, 'diff', '--name-only'], text=True).splitlines()
+    changed = subprocess.check_output(['git', '-C', source, 'diff', 'HEAD', '--name-only'], text=True).splitlines()
     untracked = subprocess.check_output(['git', '-C', source, 'ls-files', '--others', '--exclude-standard'], text=True).splitlines()
     if (set(changed) != set(expected) or set(untracked) != set(added) or
             any(digest(source / p) != h for p, h in {**expected, **added}.items())):
@@ -104,14 +112,47 @@ def prepare_tools(work):
         with tempfile.TemporaryDirectory(prefix='unpack-', dir=work) as tmp:
             module.extract(archive, Path(tmp))
             shutil.move(str(Path(tmp) / item['directory']), tools / item['directory'])
-    member = item['directory'] + '/CMake.app/Contents/bin/cmake'
+    # CMake loads modules and bundled libraries as well as its executable. Do
+    # not trust a reused tool tree merely because that one executable matches.
+    directory = tools / item['directory']
+    expected_files = set()
     with tarfile.open(archive) as tar:
-        expected = hashlib.sha256(tar.extractfile(member).read()).hexdigest()
-    if digest(binary) != expected:
-        raise ValueError('Extracted CMake executable differs from its verified archive')
+        for member in tar.getmembers():
+            if not (member.isfile() or member.issym()):
+                continue
+            relative = Path(member.name).relative_to(item['directory'])
+            path = directory / relative
+            expected_files.add(str(relative))
+            if member.issym():
+                valid = path.is_symlink() and os.readlink(path) == member.linkname
+            else:
+                expected = hashlib.sha256(tar.extractfile(member).read()).hexdigest()
+                valid = path.is_file() and not path.is_symlink() and digest(path) == expected
+                valid = valid and path.stat().st_mode & 0o777 == member.mode & 0o777
+            if not valid:
+                raise ValueError('Extracted CMake file differs from its verified archive: ' + str(path))
+    actual_files = {str(path.relative_to(directory)) for path in directory.rglob('*')
+                    if path.is_file() or path.is_symlink()}
+    if actual_files != expected_files:
+        raise ValueError('Unexpected files in extracted CMake tool cache: ' + str(directory))
     cpm = PINS['cpm']
     fetch(cpm['url'], work / 'cpm/cpm' / ('CPM_' + cpm['version'] + '.cmake'), cpm['sha256'])
     return binary
+
+
+def verify_dependencies(work, missing_ok=False):
+    for name in ['SPIRV-Cross', 'SPIRV-Headers', 'SPIRV-Tools', 'Vulkan-Headers', 'cereal']:
+        matches = list((work / 'cpm' / name.lower()).glob('*/' + name))
+        if not matches and missing_ok:
+            continue
+        if len(matches) != 1:
+            raise ValueError('Unexpected dependency cache: ' + name)
+        head = subprocess.check_output(['git', '-C', str(matches[0]), 'rev-parse', 'HEAD'], text=True).strip()
+        if head != PINS['dependencies'][name]:
+            raise ValueError('Dependency cache revision differs: ' + name)
+        run(['git', '-C', matches[0], 'diff', '--exit-code', 'HEAD', '--'], stdout=subprocess.DEVNULL)
+        if subprocess.check_output(['git', '-C', matches[0], 'ls-files', '--others', '--exclude-standard'], text=True).strip():
+            raise ValueError('Untracked files in dependency cache: ' + name)
 
 
 def require_control(evidence, work):
@@ -171,20 +212,31 @@ def main():
                                          'candidate-pass-safe-occlusion'], default='control')
     parser.add_argument('--control-evidence', type=Path)
     parser.add_argument('--prepare-only', action='store_true')
+    parser.add_argument('--recipe-build', action='store_true',
+                        help='Compile a supported public recipe without claiming gameplay acceptance')
     parser.add_argument('--jobs', type=int, default=2)
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error('--jobs must be positive')
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
-    if args.mode.startswith('candidate'):
+    if args.recipe_build and args.mode not in {'control', 'candidate-query-results', 'candidate-rock-occlusion'}:
+        parser.error('--recipe-build supports only the two public app recipes and their control')
+    if args.mode.startswith('candidate') and not args.recipe_build:
         require_control(args.control_evidence, work)
     source = prepare_source(work, args.mode)
     if args.prepare_only:
         print('Verified pinned source:', source)
         return
     cmake = prepare_tools(work)
-    build = work / (args.mode + '-build')
+    if args.recipe_build:
+        # Reusing arbitrary CMake caches or incremental output would allow a
+        # changed library/flag to be re-labelled as a pinned source build.
+        # Keep only verified sources, tool archives and dependency caches.
+        build_scratch = tempfile.TemporaryDirectory(prefix=args.mode + '-recipe-build-', dir=work)
+        build = Path(build_scratch.name)
+    else:
+        build = work / (args.mode + '-build')
     command = [cmake, '-S', source, '-B', build, '-G', 'Unix Makefiles',
                '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_OSX_ARCHITECTURES=x86_64',
                '-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0', '-DMVK_USE_METAL_PRIVATE_API=OFF',
@@ -201,16 +253,9 @@ def main():
            'CLANG_MODULE_CACHE_PATH': str(work / 'clang-modules')}
     if os.environ.get('DEVELOPER_DIR'):
         env['DEVELOPER_DIR'] = os.environ['DEVELOPER_DIR']
+    verify_dependencies(work, missing_ok=True)
     run(command, env=env)
-    # CMake's recipes pin commits; reject local changes in reused dependency caches.
-    for name in ['SPIRV-Cross', 'SPIRV-Headers', 'SPIRV-Tools', 'Vulkan-Headers', 'cereal']:
-        matches = list((work / 'cpm' / name.lower()).glob('*/' + name))
-        if len(matches) != 1:
-            raise ValueError('Unexpected dependency cache: ' + name)
-        head = subprocess.check_output(['git', '-C', str(matches[0]), 'rev-parse', 'HEAD'], text=True).strip()
-        if head != PINS['dependencies'][name]:
-            raise ValueError('Dependency cache revision differs: ' + name)
-        run(['git', '-C', matches[0], 'diff', '--exit-code', 'HEAD', '--'], stdout=subprocess.DEVNULL)
+    verify_dependencies(work)
     run([cmake, '--build', build, '--target', 'MoltenVK', '--parallel', args.jobs], env=env)
     output = work / 'artifacts' / args.mode
     output.mkdir(parents=True, exist_ok=True)
@@ -254,10 +299,13 @@ def main():
                 'configure_arguments': list(map(str, command)), 'architecture': 'x86_64',
                 'clang': subprocess.check_output(['clang', '--version'], text=True),
                 'sdk': subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip(),
+                'sdk_version': subprocess.check_output(['xcrun', '--show-sdk-version'], text=True).strip(),
                 'configuration_probe': configuration, 'dependencies': dependencies,
                 'pins': PINS, 'game_launch_verified': False, 'visual_fix_verified': False,
                 'backend': 'upstream CMake; differs from Highball release Xcode packaging'}
-    if args.mode.startswith('candidate'):
+    if args.recipe_build:
+        metadata['build_kind'] = 'public-pinned-recipe-v1'
+    elif args.mode.startswith('candidate'):
         metadata['control_evidence'] = json.loads(args.control_evidence.read_text())
     (output / 'build.json').write_text(json.dumps(metadata, indent=2) + '\n')
     print(configuration + 'Artifact: ' + str(library) + '\nSHA256: ' + metadata['sha256'])
