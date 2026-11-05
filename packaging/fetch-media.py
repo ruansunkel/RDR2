@@ -26,8 +26,12 @@ def main():
             # GHCR's documented anonymous public-bottle access; this constant is
             # a public placeholder, not an account token or stored credential.
             headers = ['--header', 'Authorization: Bearer QQ=='] if item['url'].startswith('https://ghcr.io/') else []
+            # The GStreamer server can reset HTTP/2 streams on large packages.
+            # Keep HTTPS and resumable files, but avoid HTTP/2 and also retry
+            # interrupted transfers (not covered by --retry alone).
             subprocess.run(['/usr/bin/curl', '--fail', '--location', '--silent', '--show-error', *headers,
-                            '--proto', '=https', '--proto-redir', '=https', '--retry', '2',
+                            '--http1.1', '--proto', '=https', '--proto-redir', '=https',
+                            '--retry', '2', '--retry-all-errors',
                             '--continue-at', '-',
                             '--output', str(partial), item['url']], check=True)
             if sha256(partial) != item['sha256']:

@@ -136,8 +136,12 @@ A failed preparation never replaces completed inputs or any app.
 
 Pinned downloads and clean source/renderer build caches live in `.cache/setup/`.
 Interrupted runtime/media downloads keep `.partial` files and resume on the next online run;
-the completed archive must still match its pinned checksum. If a server refuses
-range requests or a partial file is corrupt, move that `.partial` file aside.
+the completed archive must still match its pinned checksum. Media downloads use
+HTTP/1.1 and retry transfer errors to avoid interrupted GStreamer HTTP/2 streams
+(`curl: (92)`). If setup stopped with that error, rerun
+`scripts/setup.sh --jobs 2`; keep the download cache so it can resume.
+If a server refuses range requests or a partial file is corrupt, move that
+`.partial` file aside.
 A bad cached checksum or changed source tree is rejected; archive names and
 checksums are listed in `config/engine-upstream.json` and `config/media-sources.json`.
 Move only the named bad cache entry aside, then retry. A stale receipt requires
