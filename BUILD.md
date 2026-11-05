@@ -137,8 +137,10 @@ A failed preparation never replaces completed inputs or any app.
 Pinned downloads and clean source/renderer build caches live in `.cache/setup/`.
 Interrupted runtime/media downloads keep `.partial` files and resume on the next online run;
 the completed archive must still match its pinned checksum. Media downloads use
-HTTP/1.1 and retry transfer errors to avoid interrupted GStreamer HTTP/2 streams
-(`curl: (92)`). If setup stopped with that error, rerun
+HTTP/1.1 and make up to ten attempts, resuming interrupted transfers from the
+latest partial-file size. This avoids losing progress to curl's internal retry
+rollback on large GStreamer packages (`curl: (18)` or `(92)`).
+If setup stopped with either error, rerun
 `scripts/setup.sh --jobs 2`; keep the download cache so it can resume.
 If a server refuses range requests or a partial file is corrupt, move that
 `.partial` file aside.
